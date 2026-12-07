@@ -9,9 +9,17 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private let displays = DisplayControl()
-    private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    private lazy var statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let status = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let toggle = NSMenuItem(title: "", action: #selector(toggleBuiltIn), keyEquivalent: "")
+    private let statusLabel = NSTextField(wrappingLabelWithString: "")
+    private lazy var toggleButton = NSButton(title: "", target: self, action: #selector(toggleBuiltIn))
+    private lazy var automaticCheckbox = NSButton(
+        checkboxWithTitle: "Turn Off Automatically",
+        target: self,
+        action: #selector(toggleAutomatic)
+    )
+    private lazy var controlsWindow = makeControlsWindow()
     private let automatic = NSMenuItem(
         title: "Turn Off Automatically",
         action: #selector(toggleAutomatic),
@@ -43,12 +51,16 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(toggle)
         menu.addItem(automatic)
         menu.addItem(.separator())
+        let controls = NSMenuItem(title: "Show Controls", action: #selector(showControls), keyEquivalent: "")
+        controls.target = self
+        menu.addItem(controls)
         let quit = NSMenuItem(title: "Quit Turn Off Screen", action: #selector(quitApp), keyEquivalent: "q")
         quit.target = self
         menu.addItem(quit)
         statusItem.menu = menu
 
         refreshDisplays()
+        showControls()
         guard displays.isAvailable else { return }
 
         NotificationCenter.default.addObserver(
@@ -66,6 +78,11 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         timer.tolerance = 0.25
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        showControls()
+        return false
     }
 
     func menuWillOpen(_ menu: NSMenu) {
@@ -119,6 +136,48 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func quitApp() {
         NSApp.terminate(nil)
+    }
+
+    @objc private func showControls() {
+        controlsWindow.makeKeyAndOrderFront(nil)
+        controlsWindow.orderFrontRegardless()
+    }
+
+    private func makeControlsWindow() -> NSWindow {
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 380, height: 158),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "Turn Off Screen"
+        window.isReleasedWhenClosed = false
+
+        let buttons = NSStackView(views: [
+            toggleButton,
+            NSButton(title: "Quit", target: self, action: #selector(quitApp))
+        ])
+        buttons.orientation = .horizontal
+        buttons.spacing = 8
+
+        let content = NSStackView(views: [statusLabel, buttons, automaticCheckbox])
+        content.orientation = .vertical
+        content.alignment = .leading
+        content.spacing = 12
+        content.translatesAutoresizingMaskIntoConstraints = false
+
+        let view = NSView()
+        view.addSubview(content)
+        window.contentView = view
+        NSLayoutConstraint.activate([
+            content.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
+            content.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
+            content.topAnchor.constraint(equalTo: view.topAnchor, constant: 20),
+            content.bottomAnchor.constraint(lessThanOrEqualTo: view.bottomAnchor, constant: -20),
+            statusLabel.widthAnchor.constraint(equalTo: content.widthAnchor)
+        ])
+        window.center()
+        return window
     }
 
     private func refreshDisplays() {
@@ -220,6 +279,12 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
 
+        statusLabel.stringValue = status.title
+        toggleButton.title = toggle.title
+        toggleButton.isEnabled = toggle.isEnabled
+        automaticCheckbox.isEnabled = automatic.isEnabled
+        automaticCheckbox.state = automatic.state
+
         let symbol = panelChange == .off ? "display" : "macbook"
         if let button = statusItem.button {
             button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Turn Off Screen")
@@ -230,10 +295,16 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 }
 
-let app = NSApplication.shared
-let delegate = MenuBarApp()
-app.setActivationPolicy(.accessory)
-app.delegate = delegate
-withExtendedLifetime(delegate) {
-    app.run()
+@main
+enum TurnOffScreenApp {
+    @MainActor
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = MenuBarApp()
+        app.setActivationPolicy(.accessory)
+        app.delegate = delegate
+        withExtendedLifetime(delegate) {
+            app.run()
+        }
+    }
 }
